@@ -799,40 +799,21 @@
           </button>
         </div>
 
-        <!-- Direct 1-Tap UPI Apps + Copy UPI ID -->
+        <!-- 1-Tap Copy UPI ID + Simple 3-Step Pay Guide (100% Working on All UPI Apps) -->
         <div class="space-y-2.5">
-          <div class="text-[11px] font-semibold text-slate-600 uppercase tracking-wide text-center">Or Tap Your UPI App to Pay Directly</div>
-          <div class="grid grid-cols-2 gap-2">
-            <a id="gw-app-gpay" href="#" target="_top" rel="noopener noreferrer" data-upi-app="gpay" class="gw-upi-btn flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:border-blue-500 hover:bg-blue-50/50 text-slate-800 text-xs font-semibold transition shadow-xs">
-              <span class="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0"></span>
-              <span>Google Pay</span>
-            </a>
-            <a id="gw-app-phonepe" href="#" target="_top" rel="noopener noreferrer" data-upi-app="phonepe" class="gw-upi-btn flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:border-purple-600 hover:bg-purple-50/50 text-slate-800 text-xs font-semibold transition shadow-xs">
-              <span class="w-2.5 h-2.5 rounded-full bg-purple-600 shrink-0"></span>
-              <span>PhonePe</span>
-            </a>
-            <a id="gw-app-paytm" href="#" target="_top" rel="noopener noreferrer" data-upi-app="paytm" class="gw-upi-btn flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:border-sky-500 hover:bg-sky-50/50 text-slate-800 text-xs font-semibold transition shadow-xs">
-              <span class="w-2.5 h-2.5 rounded-full bg-sky-500 shrink-0"></span>
-              <span>Paytm</span>
-            </a>
-            <a id="gw-app-amazonpay" href="#" target="_top" rel="noopener noreferrer" data-upi-app="amazonpay" class="gw-upi-btn flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:border-amber-500 hover:bg-amber-50/50 text-slate-800 text-xs font-semibold transition shadow-xs">
-              <span class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
-              <span>Amazon Pay</span>
-            </a>
-          </div>
-          <a id="gw-upi-intent-link" href="#" target="_top" rel="noopener noreferrer" data-upi-app="any" class="gw-upi-btn w-full py-2.5 px-4 rounded-xl bg-[#0F2447] hover:bg-[#1B3A6B] text-white text-xs font-semibold transition flex items-center justify-center gap-2 shadow-sm">
-            <i data-lucide="smartphone" class="w-4 h-4"></i>
-            <span>Open Any Other UPI App (BHIM / CRED / All UPI)</span>
-          </a>
-          <div id="gw-upi-fallback-note" class="hidden px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 leading-relaxed">
-            App direct open nahi hua? In-app preview browser external UPI apps block kar sakta hai — live Chrome browser mein yeh 1-tap open hoga, ya abhi <strong>Save QR Image</strong> karke GPay/PhonePe/Paytm se scan karein.
-          </div>
-          <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-            <div class="truncate">
-              <span class="text-slate-500">UPI ID:</span>
-              <span class="font-mono font-bold text-slate-800 ml-1">paytm.s4fs0nm@pty</span>
+          <div class="p-3.5 rounded-2xl bg-brand-50/70 border border-brand-200 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-brand-700">Pay to UPI ID (Amit Kumar)</div>
+                <div class="font-mono font-bold text-sm text-slate-900 truncate mt-0.5">paytm.s4fs0nm@pty</div>
+              </div>
+              <button type="button" id="gw-copy-upi-btn" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-xs shrink-0 shadow-xs transition">Copy UPI ID</button>
             </div>
-            <button type="button" id="gw-copy-upi-btn" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:border-brand-600 text-slate-700 font-semibold text-[11px] shrink-0">Copy</button>
+            <ol class="text-[11px] text-slate-600 space-y-1 list-decimal list-inside pt-2 border-t border-brand-200/70">
+              <li>Tap <strong>Copy UPI ID</strong> above (or scan the QR from another phone).</li>
+              <li>Open <strong>Paytm, GPay, PhonePe, or Amazon Pay</strong> &amp; pay exact <strong id="gw-step-amount" class="text-slate-900">₹0</strong>.</li>
+              <li>Copy the <strong>12-digit UTR / Ref ID</strong> from your receipt &amp; paste below.</li>
+            </ol>
           </div>
         </div>
 
@@ -3428,29 +3409,9 @@
 
         // Use literal '@' in pa (no %40) and omit unsigned 'tr' so GPay/PhonePe/Paytm accept the UPI URI
         const cleanAmt = Number.isInteger(payableNow) ? String(payableNow) : payableNow.toFixed(2);
-        const upiQuery = `pa=${STORE_UPI_ID}&pn=Paytm&am=${cleanAmt}&cu=INR`;
-        const upiUri = `upi://pay?${upiQuery}`;
-        const isAndroid = /Android/i.test(navigator.userAgent || '');
-
-        const androidIntent = (pkg) =>
-          `intent://pay?${upiQuery}#Intent;scheme=upi;package=${pkg};end`;
-
-        const appLinks = {
-          gpay: isAndroid ? androidIntent('com.google.android.apps.nbu.paisa.user') : `tez://upi/pay?${upiQuery}`,
-          phonepe: isAndroid ? androidIntent('com.phonepe.app') : `phonepe://pay?${upiQuery}`,
-          paytm: isAndroid ? androidIntent('net.one97.paytm') : `paytmmp://pay?${upiQuery}`,
-          amazonpay: isAndroid ? androidIntent('in.amazon.mShop.android.shopping') : `amazonpay://upi/pay?${upiQuery}`,
-          any: upiUri,
-        };
-
-        document.getElementById('gw-app-gpay').href = appLinks.gpay;
-        document.getElementById('gw-app-phonepe').href = appLinks.phonepe;
-        document.getElementById('gw-app-paytm').href = appLinks.paytm;
-        document.getElementById('gw-app-amazonpay').href = appLinks.amazonpay;
-        document.getElementById('gw-upi-intent-link').href = appLinks.any;
-
-        const fallbackNote = document.getElementById('gw-upi-fallback-note');
-        if (fallbackNote) fallbackNote.classList.add('hidden');
+        const upiUri = `upi://pay?pa=${STORE_UPI_ID}&pn=Paytm&am=${cleanAmt}&cu=INR`;
+        const stepAmtEl = document.getElementById('gw-step-amount');
+        if (stepAmtEl) stepAmtEl.textContent = fmt(payableNow);
 
         const qrBox = document.getElementById('gw-qrcode');
         qrBox.innerHTML = '';
@@ -3498,24 +3459,12 @@
         showToast('UPI ID paytm.s4fs0nm@pty copied!', 'success');
       });
 
-      document.querySelectorAll('.gw-upi-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const fallbackNote = document.getElementById('gw-upi-fallback-note');
-          if (!fallbackNote) return;
-          let appOpened = false;
-          const onHide = () => {
-            if (document.hidden) appOpened = true;
-          };
-          document.addEventListener('visibilitychange', onHide, { once: true });
-          window.addEventListener('blur', () => { appOpened = true; }, { once: true });
-          setTimeout(() => {
-            document.removeEventListener('visibilitychange', onHide);
-            if (!appOpened && !document.hidden) {
-              fallbackNote.classList.remove('hidden');
-            }
-          }, 1200);
+      const utrInputEl = document.getElementById('gw-utr-input');
+      if (utrInputEl) {
+        utrInputEl.addEventListener('input', (e) => {
+          e.target.value = e.target.value.replace(/\D/g, '').slice(0, 12);
         });
-      });
+      }
 
       document.getElementById('gw-download-qr-btn').addEventListener('click', () => {
         const qrBox = document.getElementById('gw-qrcode');

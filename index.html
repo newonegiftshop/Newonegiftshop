@@ -3426,8 +3426,9 @@
         }
         document.getElementById('gw-utr-input').value = '';
 
-        const txnNote = isCodAdvance ? `COD Delivery ${orderData.id}` : `Order ${orderData.id}`;
-        const upiQuery = `pa=${encodeURIComponent(STORE_UPI_ID)}&pn=${encodeURIComponent(STORE_UPI_NAME)}&am=${payableNow.toFixed(2)}&cu=INR&tn=${encodeURIComponent(txnNote)}&tr=${encodeURIComponent(orderData.id)}`;
+        // Use literal '@' in pa (no %40) and omit unsigned 'tr' so GPay/PhonePe/Paytm accept the UPI URI
+        const cleanAmt = Number.isInteger(payableNow) ? String(payableNow) : payableNow.toFixed(2);
+        const upiQuery = `pa=${STORE_UPI_ID}&pn=Paytm&am=${cleanAmt}&cu=INR`;
         const upiUri = `upi://pay?${upiQuery}`;
         const isAndroid = /Android/i.test(navigator.userAgent || '');
 
@@ -3518,20 +3519,31 @@
 
       document.getElementById('gw-download-qr-btn').addEventListener('click', () => {
         const qrBox = document.getElementById('gw-qrcode');
-        const canvas = qrBox && qrBox.querySelector('canvas');
-        const img = qrBox && qrBox.querySelector('img');
-        const dataUrl = canvas ? canvas.toDataURL('image/png') : (img && img.src ? img.src : '');
-        if (!dataUrl) {
+        const srcCanvas = qrBox && qrBox.querySelector('canvas');
+        const srcImg = qrBox && qrBox.querySelector('img');
+        const sourceEl = srcCanvas || srcImg;
+        if (!sourceEl) {
           showToast('QR not ready yet. Please copy UPI ID below.', 'error');
           return;
         }
+        // Add 32px white quiet-zone border so Paytm/GPay/PhonePe Gallery scanners always read it cleanly
+        const pad = 32;
+        const size = 240;
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = size + pad * 2;
+        outCanvas.height = size + pad * 2;
+        const ctx = outCanvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+        ctx.drawImage(sourceEl, pad, pad, size, size);
+        const dataUrl = outCanvas.toDataURL('image/png');
         const a = document.createElement('a');
         a.href = dataUrl;
         a.download = `NewOne-GiftShop-UPI-${pendingPayment ? pendingPayment.id : 'Pay'}.png`;
         document.body.appendChild(a);
         a.click();
         a.remove();
-        showToast('QR image saved! Scan it from Gallery in GPay/PhonePe/Paytm.', 'success');
+        showToast('QR image saved with white border! Scan from Gallery in any UPI app.', 'success');
       });
 
       document.getElementById('close-gateway-btn').addEventListener('click', () => {

@@ -742,6 +742,7 @@
 
       <div class="shrink-0 px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex flex-wrap gap-1.5">
         <button type="button" data-admin-tab="dashboard" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-brand-600 text-white">Profit &amp; Sales</button>
+        <button type="button" data-admin-tab="traffic" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-stone-600 border border-stone-200">Live Traffic</button>
         <button type="button" data-admin-tab="orders" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-stone-600 border border-stone-200">Orders (<span id="admin-orders-count">1</span>)</button>
         <button type="button" data-admin-tab="inventory" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-stone-600 border border-stone-200">Price &amp; Cost</button>
         <button type="button" data-admin-tab="coupons" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-stone-600 border border-stone-200">Coupons (<span id="admin-coupons-count">3</span>)</button>
@@ -1448,6 +1449,194 @@
         return { revenue, itemsRevenue, itemsCost, profit };
       }
 
+      // Live Traffic, Active Presence & Product Click Analytics (localStorage + optional Firebase Realtime DB)
+      const VISITOR_SESSION_ID = (() => {
+        let sid = sessionStorage.getItem('nog_sid_v1');
+        if (!sid) {
+          sid = 'v_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+          sessionStorage.setItem('nog_sid_v1', sid);
+        }
+        return sid;
+      })();
+
+      function getFirebaseDbUrl() {
+        return (localStorage.getItem('nog_firebase_url_v1') || '').trim().replace(/\/+$/, '');
+      }
+
+      function getAnalyticsData() {
+        const today = new Date().toISOString().slice(0, 10);
+        const def = {
+          totalVisits: 0,
+          dailyVisits: {},
+          totalProductClicks: 0,
+          addToCartCount: 0,
+          checkoutStarts: 0,
+          productClicks: {},
+          productCartAdds: {},
+          lastUpdated: today,
+        };
+        const stored = loadStore('nog_analytics_v1', def);
+        return { ...def, ...stored };
+      }
+
+      function saveAnalyticsData(data) {
+        saveStore('nog_analytics_v1', data);
+      }
+
+      function pushFirebaseEvent(path, payload) {
+        const base = getFirebaseDbUrl();
+        if (!base) return;
+        try {
+          fetch(`${base}/${path}.json`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          }).catch(() => {});
+        } catch (err) {}
+      }
+
+      function pingActivePresence() {
+        const now = Date.now();
+        const pres = loadStore('nog_presence_v1', {});
+        // Prune stale sessions older than 60s
+        Object.keys(pres).forEach((k) => {
+          if (now - pres[k] > 60000) delete pres[k];
+        });
+        pres[VISITOR_SESSION_ID] = now;
+        saveStore('nog_presence_v1', pres);
+        pushFirebaseEvent(`presence/${VISITOR_SESSION_ID}`, now);
+      }
+
+      function getLocalActiveCount() {
+        const now = Date.now();
+        const pres = loadStore('nog_presence_v1', {});
+        return Math.max(1, Object.values(pres).filter((ts) => now - ts <= 60000).length);
+      }
+
+      function trackSiteVisitOnce() {
+        if (sessionStorage.getItem('nog_visit_counted_v1')) return;
+        sessionStorage.setItem('nog_visit_counted_v1', '1');
+        const today = new Date().toISOString().slice(0, 10);
+        const a = getAnalyticsData();
+        a.totalVisits = (a.totalVisits || 0) + 1;
+        a.dailyVisits = a.dailyVisits || {};
+        a.dailyVisits[today] = (a.dailyVisits[today] || 0) + 1;
+        saveAnalyticsData(a);
+        const base = getFirebaseDbUrl();
+        if (base) {
+          fetch(`${base}/visits/${VISITOR_SESSION_ID}.json`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ date: today, ts: Date.now() }),
+          }).catch(() => {});
+        }
+      }
+
+      function trackProductClick(productId) {
+        const a = getAnalyticsData();
+        a.totalProductClicks = (a.totalProductClicks || 0) + 1;
+        a.productClicks = a.productClicks || {};
+        a.productClicks[productId] = (a.productClicks[productId] || 0) + 1;
+        saveAnalyticsData(a);
+        const base = getFirebaseDbUrl();
+        if (base) {
+          fetch(`${base}/events.json`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'click', productId, ts: Date.now() }),
+          }).catch(() => {});
+        }
+      }
+
+      function trackAddToCartEvent(productId) {
+        const a = getAnalyticsData();
+        a.addToCartCount = (a.addToCartCount || 0) + 1;
+        a.productCartAdds = a.productCartAdds || {};
+        a.productCartAdds[productId] = (a.productCartAdds[productId] || 0) + 1;
+        saveAnalyticsData(a);
+        const base = getFirebaseDbUrl();
+        if (base) {
+          fetch(`${base}/events.json`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'cart', productId, ts: Date.now() }),
+          }).catch(() => {});
+        }
+      }
+
+      function trackCheckoutStartEvent() {
+        const a = getAnalyticsData();
+        a.checkoutStarts = (a.checkoutStarts || 0) + 1;
+        saveAnalyticsData(a);
+        const base = getFirebaseDbUrl();
+        if (base) {
+          fetch(`${base}/events.json`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'checkout', ts: Date.now() }),
+          }).catch(() => {});
+        }
+      }
+
+      let liveCloudAnalytics = null;
+      async function refreshCloudAnalyticsIfConfigured() {
+        const base = getFirebaseDbUrl();
+        if (!base) {
+          liveCloudAnalytics = null;
+          return;
+        }
+        try {
+          const [presRes, visRes, evRes] = await Promise.all([
+            fetch(`${base}/presence.json`),
+            fetch(`${base}/visits.json`),
+            fetch(`${base}/events.json`),
+          ]);
+          const pres = presRes.ok ? (await presRes.json()) || {} : {};
+          const vis = visRes.ok ? (await visRes.json()) || {} : {};
+          const evs = evRes.ok ? (await evRes.json()) || {} : {};
+          const now = Date.now();
+          const today = new Date().toISOString().slice(0, 10);
+          const activeNow = Math.max(1, Object.values(pres).filter((ts) => now - ts <= 60000).length);
+          const visList = Object.values(vis);
+          const totalVisits = visList.length;
+          const todayVisits = visList.filter((v) => v && v.date === today).length;
+          const productClicks = {};
+          const productCartAdds = {};
+          let totalProductClicks = 0;
+          let addToCartCount = 0;
+          let checkoutStarts = 0;
+          Object.values(evs).forEach((ev) => {
+            if (!ev) return;
+            if (ev.type === 'click' && ev.productId) {
+              totalProductClicks += 1;
+              productClicks[ev.productId] = (productClicks[ev.productId] || 0) + 1;
+            } else if (ev.type === 'cart' && ev.productId) {
+              addToCartCount += 1;
+              productCartAdds[ev.productId] = (productCartAdds[ev.productId] || 0) + 1;
+            } else if (ev.type === 'checkout') {
+              checkoutStarts += 1;
+            }
+          });
+          liveCloudAnalytics = {
+            activeNow,
+            totalVisits,
+            todayVisits,
+            totalProductClicks,
+            addToCartCount,
+            checkoutStarts,
+            productClicks,
+            productCartAdds,
+          };
+          if (state.adminTab === 'traffic' && !document.getElementById('admin-modal-overlay').classList.contains('hidden')) {
+            renderAdminPanel();
+          }
+        } catch (err) {}
+      }
+
+      trackSiteVisitOnce();
+      pingActivePresence();
+      setInterval(pingActivePresence, 25000);
+
       // Render Category Tabs
       function renderCategories() {
         const cats = ['All', 'Night Lamps & Decor', 'Aroma & Humidifiers', 'Viral Gifts & Savings', 'Birthday & Romantic'];
@@ -1672,6 +1861,7 @@
       function openQuickView(id) {
         const p = state.products.find((x) => x.id === id);
         if (!p) return;
+        trackProductClick(id);
         const pct = discountPct(p.price, p.mrp);
         const waText = encodeURIComponent(`Hi NewOne-GiftShop! I want to order "${p.name}" (${fmt(p.price)}). Please share details.`);
         const altImg = p.altImage || p.image;
@@ -2311,6 +2501,115 @@
               </div>
             </div>
           `;
+        } else if (state.adminTab === 'traffic') {
+          const today = new Date().toISOString().slice(0, 10);
+          const localA = getAnalyticsData();
+          const fbUrl = getFirebaseDbUrl();
+          const srcA = liveCloudAnalytics || {
+            activeNow: getLocalActiveCount(),
+            totalVisits: localA.totalVisits || 0,
+            todayVisits: (localA.dailyVisits && localA.dailyVisits[today]) || 0,
+            totalProductClicks: localA.totalProductClicks || 0,
+            addToCartCount: localA.addToCartCount || 0,
+            checkoutStarts: localA.checkoutStarts || 0,
+            productClicks: localA.productClicks || {},
+            productCartAdds: localA.productCartAdds || {},
+          };
+          const validOrdersCount = state.orders.filter((o) => normalizeOrderStatus(o) !== 'cancelled').length;
+          const abandonedCount = Math.max(0, (srcA.checkoutStarts || 0) - validOrdersCount);
+
+          const rankedProducts = state.products
+            .map((p) => ({
+              id: p.id,
+              name: p.name,
+              image: p.image,
+              price: p.price,
+              clicks: (srcA.productClicks && srcA.productClicks[p.id]) || 0,
+              cartAdds: (srcA.productCartAdds && srcA.productCartAdds[p.id]) || 0,
+            }))
+            .sort((a, b) => (b.clicks - a.clicks) || (b.cartAdds - a.cartAdds));
+          const maxClicks = Math.max(1, ...rankedProducts.map((x) => x.clicks));
+
+          container.innerHTML = `
+            <div class="space-y-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <span class="text-xs font-semibold text-ink">${fbUrl ? 'Live Multi-Device Cloud Analytics Connected' : 'Local Browser Analytics Active'}</span>
+                </div>
+                <button type="button" id="admin-refresh-traffic-btn" class="px-3 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] font-semibold">Refresh Stats</button>
+              </div>
+
+              <!-- Traffic & Buy Intent KPI Grid -->
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Active Now</div>
+                  <div class="text-2xl font-bold text-emerald-900 mt-1">${srcA.activeNow}</div>
+                  <div class="text-[10px] text-emerald-700 mt-0.5">Live on site right now</div>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-200">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-blue-700">Total Visits</div>
+                  <div class="text-2xl font-bold text-blue-900 mt-1">${srcA.totalVisits}</div>
+                  <div class="text-[10px] text-blue-700 mt-0.5">Today: ${srcA.todayVisits}</div>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-amber-800">Buy Intent (Cart)</div>
+                  <div class="text-2xl font-bold text-amber-950 mt-1">${srcA.addToCartCount}</div>
+                  <div class="text-[10px] text-amber-800 mt-0.5">Checkout Opened: ${srcA.checkoutStarts}</div>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-rose-50 border border-rose-200">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-rose-700">Didn't Finish</div>
+                  <div class="text-2xl font-bold text-rose-900 mt-1">${abandonedCount}</div>
+                  <div class="text-[10px] text-rose-700 mt-0.5">Checkout drop-offs</div>
+                </div>
+              </div>
+
+              <!-- Most Clicked Products -->
+              <div class="rounded-2xl border border-stone-200 overflow-hidden">
+                <div class="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
+                  <h4 class="font-bold text-xs text-ink">Most Clicked Products (Kis Product Pe Zyada Click Aaye)</h4>
+                  <span class="text-[10px] text-stone-500">Total Clicks: ${srcA.totalProductClicks}</span>
+                </div>
+                <div class="divide-y divide-stone-100 text-xs">
+                  ${rankedProducts
+                    .map((p, idx) => {
+                      const barW = Math.round((p.clicks / maxClicks) * 100);
+                      return `
+                      <div class="px-4 py-2.5 bg-white space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                          <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="text-[11px] font-bold text-stone-400 w-5 shrink-0">#${idx + 1}</span>
+                            <img src="${p.image}" alt="${p.name}" class="w-8 h-8 rounded-lg object-cover border border-stone-200 shrink-0" />
+                            <span class="font-semibold text-ink truncate">${p.name}</span>
+                          </div>
+                          <div class="flex items-center gap-2 shrink-0 text-[11px]">
+                            <span class="px-2 py-0.5 rounded bg-brand-50 text-brand-700 font-bold">${p.clicks} clicks</span>
+                            <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold">${p.cartAdds} cart</span>
+                          </div>
+                        </div>
+                        <div class="w-full h-1.5 rounded-full bg-stone-100 overflow-hidden">
+                          <div class="h-full rounded-full bg-brand-600" style="width:${barW}%"></div>
+                        </div>
+                      </div>
+                    `;
+                    })
+                    .join('')}
+                </div>
+              </div>
+
+              <!-- Optional Free Multi-Device Live Cloud Sync (Firebase Realtime DB) -->
+              <form id="admin-firebase-form" class="p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-2.5 text-xs">
+                <div class="font-bold text-ink">Multi-Device Live Tracking (All Customer Phones)</div>
+                <p class="text-[11px] text-stone-600 leading-relaxed">
+                  GitHub Pages static site hai — bina cloud link ke upar ka data sirf isi device ke clicks/visits dikhata hai. Sabhi customers ke phone ka <strong>real-time Active Now &amp; Clicks</strong> dekhne ke liye apna free <strong>Firebase Realtime Database URL</strong> yahan save karein:
+                </p>
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <input id="admin-fb-url" type="url" value="${fbUrl}" placeholder="https://your-project-default-rtdb.firebaseio.com" class="flex-1 px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white font-mono" />
+                  <button type="submit" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shrink-0">Save &amp; Sync</button>
+                </div>
+              </form>
+            </div>
+          `;
         } else if (state.adminTab === 'inventory') {
           container.innerHTML = `
             <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -2336,9 +2635,12 @@
                         <span class="px-1.5 py-0.5 rounded ${unitProfit >= 0 ? 'bg-blue-100 text-blue-800' : 'bg-rose-100 text-rose-800'} font-bold text-[10px]">Profit: ${unitProfit >= 0 ? '+' : ''}${fmt(unitProfit)} (${marginPct}%)</span>
                       </div>
                     </div>
-                    <button type="button" data-admin-stock="${p.id}" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 ${
-                      p.inStock ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                    }">${p.inStock ? 'In Stock' : 'Sold Out'}</button>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <button type="button" data-admin-stock="${p.id}" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
+                        p.inStock ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                      }">${p.inStock ? 'In Stock' : 'Sold Out'}</button>
+                      <button type="button" data-admin-delete-product="${p.id}" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-[11px] font-semibold transition" title="Remove Product">Remove</button>
+                    </div>
                   </div>
                   <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                     <div>
@@ -2620,6 +2922,7 @@
       function addToCart(id) {
         const p = state.products.find((x) => x.id === id);
         if (!p || !p.inStock) return;
+        trackAddToCartEvent(id);
         const existing = state.cart.find((c) => c.id === id);
         if (existing) existing.qty += 1;
         else state.cart.push({ id, qty: 1 });
@@ -2727,6 +3030,7 @@
         if (admTab) {
           state.adminTab = admTab.dataset.adminTab;
           renderAdminPanel();
+          if (state.adminTab === 'traffic') refreshCloudAnalyticsIfConfigured();
           return;
         }
 
@@ -2740,6 +3044,34 @@
             renderProducts();
             showToast(`${p.name} marked ${p.inStock ? 'In Stock' : 'Sold Out'}`);
           }
+          return;
+        }
+
+        const admDelProd = e.target.closest('[data-admin-delete-product]');
+        if (admDelProd) {
+          const delId = admDelProd.dataset.adminDeleteProduct;
+          const p = state.products.find((x) => x.id === delId);
+          if (p && window.confirm(`Remove "${p.name}" from your store permanently?`)) {
+            state.products = state.products.filter((x) => x.id !== delId);
+            state.cart = state.cart.filter((c) => c.id !== delId);
+            state.wishlist = state.wishlist.filter((w) => w !== delId);
+            saveStore('nog_products_v3', state.products);
+            saveStore('nog_cart_v1', state.cart);
+            saveStore('nog_wish_v1', state.wishlist);
+            renderCategories();
+            renderProducts();
+            renderCart();
+            renderAdminPanel();
+            showToast(`Removed "${p.name}" from store.`, 'success');
+          }
+          return;
+        }
+
+        if (e.target.id === 'admin-refresh-traffic-btn') {
+          pingActivePresence();
+          refreshCloudAnalyticsIfConfigured();
+          renderAdminPanel();
+          showToast('Live traffic stats refreshed!', 'success');
           return;
         }
 
@@ -2965,6 +3297,21 @@
 
       // Admin Add Product Form
       document.addEventListener('submit', (e) => {
+        if (e.target.id === 'admin-firebase-form') {
+          e.preventDefault();
+          const urlVal = (document.getElementById('admin-fb-url')?.value || '').trim().replace(/\/+$/, '');
+          localStorage.setItem('nog_firebase_url_v1', urlVal);
+          liveCloudAnalytics = null;
+          if (urlVal) {
+            pingActivePresence();
+            refreshCloudAnalyticsIfConfigured();
+            showToast('Firebase live tracker connected!', 'success');
+          } else {
+            showToast('Switched to local browser analytics.', 'success');
+          }
+          renderAdminPanel();
+          return;
+        }
         if (e.target.matches('[data-tracking-form]')) {
           e.preventDefault();
           const ordId = e.target.dataset.trackingForm;
@@ -3297,6 +3644,7 @@
 
       // Checkout Flow
       document.getElementById('proceed-checkout-btn').addEventListener('click', () => {
+        trackCheckoutStartEvent();
         document.getElementById('cart-drawer-overlay').classList.add('hidden');
         document.getElementById('checkout-form-view').classList.remove('hidden');
         document.getElementById('checkout-success-view').classList.add('hidden');

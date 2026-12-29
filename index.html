@@ -305,7 +305,7 @@
         </div>
 
         <form id="track-form" class="flex flex-col sm:flex-row gap-3 max-w-xl mx-auto">
-          <input id="track-input" type="text" placeholder="Enter Order ID (e.g. NOG-2026-1042)" required class="flex-1 px-4 py-3 rounded-xl border border-stone-300 text-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100 outline-none uppercase" />
+          <input id="track-input" type="text" placeholder="Enter Order ID (e.g. NOG-2026-XXXX)" required class="flex-1 px-4 py-3 rounded-xl border border-stone-300 text-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100 outline-none uppercase" />
           <button type="submit" class="px-6 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm transition flex items-center justify-center gap-2">
             <i data-lucide="package-search" class="w-4 h-4"></i>
             <span>Track Order</span>
@@ -1236,7 +1236,7 @@
         products: loadStore('nog_products_v3', DEFAULT_PRODUCTS),
         cart: loadStore('nog_cart_v1', []),
         wishlist: loadStore('nog_wishlist_v1', []),
-        orders: loadStore('nog_orders_v2', [SAMPLE_ORDER]),
+        orders: loadStore('nog_orders_v2', []).filter((o) => o && o.id !== 'NOG-2026-1042'),
         coupons: loadStore('nog_coupons_v1', DEFAULT_COUPONS),
         reviews: loadStore('nog_reviews_v1', DEFAULT_REVIEWS),
         category: 'All',
@@ -1464,6 +1464,60 @@
       function getFirebaseDbUrl() {
         return (localStorage.getItem('nog_firebase_url_v1') || DEFAULT_FIREBASE_DB_URL || '').trim().replace(/\/+$/, '');
       }
+      // Automatic Instant Order Alerts to Owner (Gmail + ntfy.sh Phone Push Notification)
+      const OWNER_ALERT_EMAIL = 'dangiamit832@gmail.com';
+      const DEFAULT_NTFY_TOPIC = 'newone-giftshop-orders-8810';
+      function getNtfyTopic() {
+        return (localStorage.getItem('nog_ntfy_topic_v1') || DEFAULT_NTFY_TOPIC).trim();
+      }
+      function sendInstantOwnerOrderAlert(orderObj) {
+        if (!orderObj) return;
+        const itemsText = (orderObj.items || []).map((i) => `${i.name} x${i.qty} (Rs.${(i.price || 0) * (i.qty || 1)})`).join(' | ');
+        const isCodPartial = orderObj.payment === 'COD' && orderObj.payNowAmount > 0;
+        const payLine = isCodPartial
+          ? `Partial COD — Advance Paid: Rs.${orderObj.payNowAmount}, Balance on Delivery: Rs.${orderObj.codBalance}`
+          : `${orderObj.payment} — Rs.${orderObj.total}`;
+        const fullAddr = `${orderObj.address ? orderObj.address + ', ' : ''}${orderObj.city || ''} - PIN: ${orderObj.pin || ''}`;
+
+        // 1) Instant Gmail Notification (FormSubmit AJAX — works directly from GitHub Pages)
+        try {
+          fetch(`https://formsubmit.co/ajax/${OWNER_ALERT_EMAIL}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+              _subject: `New Order ${orderObj.id} - Rs.${orderObj.total} (${orderObj.customer})`,
+              _template: 'table',
+              _captcha: 'false',
+              Order_ID: orderObj.id,
+              Customer_Name: orderObj.customer,
+              Customer_Code: orderObj.customerCode || '—',
+              Mobile: orderObj.phone,
+              Delivery_Address: fullAddr,
+              Products: itemsText,
+              Payment: payLine,
+              UPI_UTR: orderObj.utr || '—',
+              Date: orderObj.date || new Date().toLocaleDateString('en-IN'),
+            }),
+          }).catch(() => {});
+        } catch (err) {}
+
+        // 2) Instant Phone Push Notification via free ntfy.sh app
+        const topic = getNtfyTopic();
+        if (topic) {
+          try {
+            fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+              method: 'POST',
+              headers: {
+                Title: `New Order ${orderObj.id} - Rs.${orderObj.total}`,
+                Priority: 'high',
+                Tags: 'shopping_bags,moneybag',
+              },
+              body: `Customer: ${orderObj.customer} (${orderObj.phone})\nItems: ${itemsText}\nPayment: ${payLine}${orderObj.utr ? '\nUTR: ' + orderObj.utr : ''}\nAddress: ${fullAddr}`,
+            }).catch(() => {});
+          } catch (err) {}
+        }
+      }
+
       function pushOrderToCloud(orderObj) {
         const base = getFirebaseDbUrl();
         if (!base || !orderObj || !orderObj.id) return;
@@ -2260,7 +2314,7 @@
         const order = state.orders.find((o) => o.id.toUpperCase() === orderId.trim().toUpperCase());
         if (!order) {
           res.classList.remove('hidden');
-          res.innerHTML = `<div class="text-center text-sm text-rose-700 font-medium">No order found with ID "${orderId}". Try sample ID <strong>NOG-2026-1042</strong> or place a test order!</div>`;
+          res.innerHTML = `<div class="text-center text-sm text-rose-700 font-medium">No order found with ID "${orderId}". Please check your Order ID from your WhatsApp/Order confirmation.</div>`;
           return;
         }
         const status = normalizeOrderStatus(order);
@@ -2437,7 +2491,15 @@
             <div class="space-y-5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="text-xs text-stone-500">Live business summary — automatically saved in your browser.</p>
-                <button type="button" id="admin-download-backup-btn" class="px-3.5 py-1.5 rounded-lg bg-stone-800 hover:bg-ink text-white text-[11px] font-semibold transition">Download Full Backup (.json)</button>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button type="button" id="admin-test-alert-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition">🔔 Test Order Alert</button>
+                  <button type="button" id="admin-download-backup-btn" class="px-3.5 py-1.5 rounded-lg bg-stone-800 hover:bg-ink text-white text-[11px] font-semibold transition">Download Backup (.json)</button>
+                </div>
+              </div>
+              <div class="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <strong>🔔 Auto Order Alerts Active:</strong> Instant email to <span class="font-mono font-semibold">${OWNER_ALERT_EMAIL}</span> + Push topic <span class="font-mono font-semibold">${getNtfyTopic()}</span> (free <strong>ntfy</strong> app).
+                </div>
               </div>
 
               <!-- KPI Row -->
@@ -2856,9 +2918,10 @@
                       <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${meta.cls}">${meta.label}</span>
                       ${custCode ? `<span class="px-2 py-0.5 rounded bg-stone-200 text-stone-700 font-mono text-[10px]">${custCode}</span>` : ''}
                     </div>
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
                       <span>${fmt(o.total)} (${o.payment})</span>
                       <button type="button" data-verify-order="${o.id}" class="px-2 py-0.5 rounded-md text-[10px] font-semibold ${o.paymentVerified ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800 hover:bg-emerald-100 hover:text-emerald-800'}">${o.paymentVerified ? '✓ UPI Verified' : 'Verify UPI ✓'}</button>
+                      <button type="button" data-delete-order="${o.id}" class="px-2 py-0.5 rounded-md bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-[10px] font-semibold transition">Delete</button>
                     </div>
                   </div>
 
@@ -3166,6 +3229,24 @@
           return;
         }
 
+        if (e.target.id === 'admin-test-alert-btn') {
+          sendInstantOwnerOrderAlert({
+            id: 'TEST-ALERT-' + Math.floor(100 + Math.random() * 899),
+            customer: 'Test Alert Check',
+            customerCode: 'CUST-TEST',
+            phone: '8810267258',
+            address: 'Test Order Notification',
+            city: 'New Delhi',
+            pin: '110096',
+            payment: 'UPI',
+            total: 499,
+            utr: '123456789012',
+            date: new Date().toLocaleDateString('en-IN'),
+            items: [{ name: 'NewOne-GiftShop Test Alert', qty: 1, price: 499 }],
+          });
+          showToast('Test alert sent to dangiamit832@gmail.com & ntfy push app!', 'success');
+          return;
+        }
         if (e.target.id === 'admin-download-backup-btn') {
           const backup = {
             exportedAt: new Date().toISOString(),
@@ -3188,6 +3269,28 @@
           return;
         }
 
+        const delOrderBtn = e.target.closest('[data-delete-order]');
+        if (delOrderBtn) {
+          const delId = delOrderBtn.dataset.deleteOrder;
+          if (delOrderBtn.dataset.confirmDel !== '1') {
+            delOrderBtn.dataset.confirmDel = '1';
+            delOrderBtn.textContent = 'Confirm?';
+            delOrderBtn.className = 'px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold transition';
+            setTimeout(() => {
+              if (delOrderBtn && delOrderBtn.isConnected && delOrderBtn.dataset.confirmDel === '1') {
+                delOrderBtn.dataset.confirmDel = '0';
+                delOrderBtn.textContent = 'Delete';
+                delOrderBtn.className = 'px-2 py-0.5 rounded-md bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-[10px] font-semibold transition';
+              }
+            }, 4000);
+            return;
+          }
+          state.orders = state.orders.filter((x) => x.id !== delId);
+          saveStore('nog_orders_v2', state.orders);
+          renderAdminPanel();
+          showToast(`Order ${delId} deleted.`, 'success');
+          return;
+        }
         const verifyBtn = e.target.closest('[data-verify-order]');
         if (verifyBtn) {
           const ord = state.orders.find((x) => x.id === verifyBtn.dataset.verifyOrder);
@@ -3746,6 +3849,7 @@
         state.orders.unshift(finalOrder);
         saveStore('nog_orders_v2', state.orders);
         pushOrderToCloud(finalOrder);
+        sendInstantOwnerOrderAlert(finalOrder);
         state.cart = [];
         state.coupon = null;
         state.giftWrap = false;
@@ -3993,10 +4097,12 @@
       });
 
       // Track Order Form
-      document.getElementById('fill-sample-order').addEventListener('click', () => {
-        document.getElementById('track-input').value = 'NOG-2026-1042';
-        showOrderTracking('NOG-2026-1042');
-      });
+      const fillSampleEl = document.getElementById('fill-sample-order');
+      if (fillSampleEl) {
+        fillSampleEl.addEventListener('click', () => {
+          document.getElementById('track-input').focus();
+        });
+      }
       document.getElementById('track-form').addEventListener('submit', (e) => {
         e.preventDefault();
         showOrderTracking(document.getElementById('track-input').value);

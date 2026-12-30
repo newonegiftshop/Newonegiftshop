@@ -1068,7 +1068,7 @@
         },
         {
           q: 'Is Cash on Delivery (COD) available?',
-          a: 'Yes! You can pay via UPI (GPay, PhonePe, Paytm) with zero extra charges, or choose Cash on Delivery (COD) at checkout with a nominal ₹40 handling fee.',
+          a: 'Yes! You can pay via UPI (GPay, PhonePe, Paytm) with zero extra charges, or choose Cash on Delivery (COD) at checkout by paying only the delivery charge upfront via UPI.',
         },
         {
           q: 'What if my lamp or diffuser arrives damaged?',
@@ -1388,7 +1388,7 @@
         const afterDiscount = Math.max(0, subtotal - discount);
         const shipping = subtotal === 0 || subtotal >= FREE_SHIP_THRESHOLD ? 0 : STANDARD_SHIP_FEE;
         const wrap = subtotal > 0 && state.giftWrap ? GIFT_WRAP_FEE : 0;
-        const cod = subtotal > 0 && payMethod === 'COD' ? COD_FEE : 0;
+        const cod = subtotal > 0 && payMethod === 'COD' && shipping === 0 ? COD_FEE : 0;
         const grandTotal = afterDiscount + shipping + wrap + cod;
         const codAdvance = subtotal > 0 && payMethod === 'COD' ? shipping + cod : 0;
         const codBalance = subtotal > 0 && payMethod === 'COD' ? Math.max(0, grandTotal - codAdvance) : 0;

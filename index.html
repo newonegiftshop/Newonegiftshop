@@ -10,6 +10,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+  <!-- Full-Size Photo Preview Lightbox -->
+  <div id="photo-lightbox-overlay" class="fixed inset-0 z-[95] hidden bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="relative max-w-xl w-full flex flex-col items-center">
+      <button type="button" id="close-photo-lightbox" aria-label="Close photo" class="mb-2 self-end w-9 h-9 rounded-full bg-white text-ink font-bold flex items-center justify-center shadow-lg hover:bg-stone-100">×</button>
+      <img id="photo-lightbox-img" src="" alt="Full photo preview" class="max-h-[82vh] w-auto rounded-2xl shadow-2xl border border-white/20 object-contain bg-white" />
+    </div>
+  </div>
+
   <script>
     tailwind.config = {
       theme: {
@@ -226,7 +234,7 @@
     }
 
     /* Floating Glass Modals & Drawers */
-    #quickview-modal-overlay > div,
+    #product-modal-overlay > div,
     #checkout-modal-overlay > div,
     #admin-modal-overlay > div,
     #cart-drawer-overlay > div,
@@ -586,10 +594,26 @@
             <label for="contact-topic" class="block text-xs font-semibold text-stone-600 mb-1">Topic</label>
             <select id="contact-topic" class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm outline-none focus:border-brand-600 bg-white">
               <option>Order &amp; Delivery Inquiry</option>
-              <option>Bulk / Return Gift Order</option>
               <option>Product Question</option>
               <option>Replacement / Damage Claim</option>
             </select>
+          </div>
+          <div id="contact-photo-wrap" class="p-3 rounded-2xl bg-stone-50 border border-dashed border-stone-300 space-y-2 transition">
+            <div class="flex items-center justify-between gap-2">
+              <label for="contact-photo" id="contact-photo-label" class="text-xs font-semibold text-stone-700">Attach Photo (Optional — Recommended for Replacement / Damage Claim)</label>
+            </div>
+            <div class="flex flex-wrap items-center gap-3">
+              <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold cursor-pointer shadow-xs transition">
+                <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                <span>Upload Photo</span>
+                <input id="contact-photo" type="file" accept="image/*" class="hidden" />
+              </label>
+              <div id="contact-photo-preview" class="hidden flex items-center gap-2">
+                <img id="contact-photo-img" src="" alt="Attached proof" class="w-12 h-12 rounded-xl object-cover border border-stone-300" />
+                <button type="button" id="contact-photo-clear" class="text-xs text-rose-600 font-semibold hover:underline">Remove</button>
+              </div>
+            </div>
+            <input id="contact-photo-data" type="hidden" value="" />
           </div>
           <div>
             <label for="contact-msg" class="block text-xs font-semibold text-stone-600 mb-1">Message *</label>
@@ -903,6 +927,7 @@
         <button type="button" data-admin-tab="dashboard" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-brand-600 text-white">Profit &amp; Sales</button>
         <button type="button" data-admin-tab="traffic" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-stone-600 border border-stone-200">Live Traffic</button>
         <button type="button" data-admin-tab="orders" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-stone-600 border border-stone-200">Orders (<span id="admin-orders-count">1</span>)</button>
+        <button type="button" data-admin-tab="messages" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-stone-600 border border-stone-200">Messages (<span id="admin-messages-count">0</span>)</button>
         <button type="button" data-admin-tab="inventory" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-stone-600 border border-stone-200">Price &amp; Cost</button>
         <button type="button" data-admin-tab="banners" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-stone-600 border border-stone-200">Banners (<span id="admin-banners-count">4</span>)</button>
         <button type="button" data-admin-tab="coupons" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-stone-600 border border-stone-200">Coupons (<span id="admin-coupons-count">3</span>)</button>
@@ -1456,6 +1481,7 @@
         orders: loadStore('nog_orders_v2', []).filter((o) => o && o.id !== 'NOG-2026-1042'),
         coupons: loadStore('nog_coupons_v1', DEFAULT_COUPONS),
         reviews: loadStore('nog_reviews_v1', DEFAULT_REVIEWS),
+        messages: loadStore('nog_messages_v1', []),
         category: 'All',
         search: '',
         sort: 'featured',
@@ -1941,6 +1967,128 @@
           }
           return copy;
         }).filter((p) => p && p.id && p.name);
+      }
+
+      function sendContactMessageNotification(msgObj) {
+        if (!msgObj) return;
+        const photoNote = msgObj.photo ? 'Yes (Open Admin Panel -> Messages to view photo)' : 'No photo attached';
+        try {
+          fetch(`https://formsubmit.co/ajax/${OWNER_ALERT_EMAIL}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+              _subject: `Customer Message (${msgObj.topic}) - ${msgObj.name}`,
+              _template: 'table',
+              _captcha: 'false',
+              Message_ID: msgObj.id,
+              Topic: msgObj.topic,
+              Customer_Name: msgObj.name,
+              Mobile_WhatsApp: msgObj.phone,
+              Message: msgObj.message,
+              Photo_Attached: photoNote,
+              Date_Time: `${msgObj.date} ${msgObj.time || ''}`.trim(),
+            }),
+          }).catch(() => {});
+        } catch (err) {}
+
+        const topic = getNtfyTopic();
+        if (topic) {
+          try {
+            fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+              method: 'POST',
+              headers: {
+                Title: `${msgObj.topic} - ${msgObj.name}`,
+                Priority: msgObj.topic.includes('Replacement') ? 'urgent' : 'high',
+                Tags: msgObj.topic.includes('Replacement') ? 'warning,camera' : 'speech_balloon',
+              },
+              body: `From: ${msgObj.name} (${msgObj.phone})\nTopic: ${msgObj.topic}\nMsg: ${msgObj.message}${msgObj.photo ? '\n[Photo attached - view in Admin -> Messages]' : ''}`,
+            }).catch(() => {});
+          } catch (err) {}
+        }
+      }
+
+      function pushMessageToCloud(msgObj) {
+        const base = getFirebaseDbUrl();
+        if (!base || !msgObj || !msgObj.id) return;
+        try {
+          fetch(`${base}/messages/${encodeURIComponent(msgObj.id)}.json`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(msgObj),
+          }).catch(() => {});
+        } catch (err) {}
+      }
+
+      function deleteMessageFromCloud(msgId) {
+        const base = getFirebaseDbUrl();
+        if (!base || !msgId) return;
+        try {
+          fetch(`${base}/messages/${encodeURIComponent(msgId)}.json`, {
+            method: 'DELETE',
+          }).catch(() => {});
+        } catch (err) {}
+      }
+
+      async function pullMessagesFromCloud() {
+        const base = getFirebaseDbUrl();
+        if (!base) return;
+        try {
+          const res = await fetch(`${base}/messages.json?t=${Date.now()}`, { cache: 'no-store' });
+          if (!res.ok) return;
+          const cloudMap = await res.json();
+          if (cloudMap && typeof cloudMap === 'object') {
+            const byId = new Map();
+            (state.messages || []).forEach((m) => { if (m && m.id) byId.set(m.id, m); });
+            Object.values(cloudMap).forEach((m) => { if (m && m.id) byId.set(m.id, m); });
+            state.messages = Array.from(byId.values()).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+            saveStore('nog_messages_v1', state.messages);
+            if (!document.getElementById('admin-modal-overlay').classList.contains('hidden')) {
+              renderAdminPanel();
+            }
+          }
+        } catch (err) {}
+      }
+
+      function pushReviewToCloud(productId, revObj) {
+        const base = getFirebaseDbUrl();
+        if (!base || !productId || !revObj || !revObj.id) return;
+        try {
+          fetch(`${base}/reviews/${encodeURIComponent(productId)}/${encodeURIComponent(revObj.id)}.json`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(revObj),
+          }).catch(() => {});
+        } catch (err) {}
+      }
+
+      async function pullReviewsFromCloud() {
+        const base = getFirebaseDbUrl();
+        if (!base) return;
+        try {
+          const res = await fetch(`${base}/reviews.json?t=${Date.now()}`, { cache: 'no-store' });
+          if (!res.ok) return;
+          const cloudReviews = await res.json();
+          if (cloudReviews && typeof cloudReviews === 'object') {
+            let changed = false;
+            Object.entries(cloudReviews).forEach(([pid, revMap]) => {
+              if (!revMap || typeof revMap !== 'object') return;
+              if (!Array.isArray(state.reviews[pid])) state.reviews[pid] = [...(DEFAULT_REVIEWS[pid] || [])];
+              const existingIds = new Set(state.reviews[pid].map((r) => r.id));
+              Object.values(revMap).forEach((r) => {
+                if (r && r.id && !existingIds.has(r.id)) {
+                  state.reviews[pid].unshift(r);
+                  existingIds.add(r.id);
+                  changed = true;
+                }
+              });
+            });
+            if (changed) {
+              saveStore('nog_reviews_v1', state.reviews);
+          pushReviewToCloud(p.id, newRev);
+              renderProducts();
+            }
+          }
+        } catch (err) {}
       }
 
       async function pushBannersToCloud() {
@@ -2677,7 +2825,7 @@
                 <p id="qv-rev-subtitle" class="text-xs text-stone-500"></p>
               </div>
               <button type="button" id="qv-toggle-rev-form" class="px-3.5 py-1.5 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition">
-                + Write a Review
+                + Write Review &amp; Photo
               </button>
             </div>
 
@@ -3012,6 +3160,8 @@
         if (ccEl) ccEl.textContent = state.coupons.filter((c) => c.active).length;
         const bcEl = document.getElementById('admin-banners-count');
         if (bcEl) bcEl.textContent = (state.banners || []).filter((b) => b.active !== false).length;
+        const mcEl = document.getElementById('admin-messages-count');
+        if (mcEl) mcEl.textContent = (state.messages || []).filter((m) => m.status !== 'resolved').length;
 
         document.querySelectorAll('.admin-tab').forEach((btn) => {
           const active = btn.dataset.adminTab === state.adminTab;
@@ -3568,6 +3718,49 @@
               </div>
             </div>
           `;
+        } else if (state.adminTab === 'messages') {
+          const msgs = state.messages || [];
+          container.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <p class="text-xs text-stone-500">Customer inquiries &amp; Replacement / Damage Claims (auto-synced via Firebase + Gmail + ntfy).</p>
+              <button type="button" id="refresh-messages-btn" class="px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-ink text-white text-xs font-semibold">↻ Refresh Messages</button>
+            </div>
+            ${msgs.length ? `<div class="space-y-3">${msgs.map((m) => {
+              const cleanPhone = (m.phone || '').replace(/\D/g, '');
+              const waPhone = cleanPhone.length === 10 ? '91' + cleanPhone : cleanPhone;
+              const isReplacement = (m.topic || '').includes('Replacement');
+              const isResolved = m.status === 'resolved';
+              const waReply = encodeURIComponent(`Hi ${m.name}, thank you for contacting NewOne-GiftShop regarding "${m.topic}". How can we assist you further?`);
+              return `
+                <div class="p-4 rounded-2xl border ${isResolved ? 'border-emerald-200 bg-emerald-50/30' : isReplacement ? 'border-rose-300 bg-rose-50/40' : 'border-stone-200 bg-stone-50/80'} space-y-2.5 text-xs">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isReplacement ? 'bg-rose-600 text-white' : 'bg-brand-100 text-brand-700'}">${m.topic || 'Inquiry'}</span>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${isResolved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${isResolved ? 'Resolved ✓' : 'New'}</span>
+                    </div>
+                    <span class="text-[11px] text-stone-500">${m.date || ''} ${m.time || ''}</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-ink">
+                    <span><strong>Name:</strong> ${m.name || 'Customer'}</span>
+                    <span><strong>Mobile:</strong> <a href="tel:${cleanPhone}" class="text-brand-700 font-semibold hover:underline">${m.phone || '—'}</a></span>
+                  </div>
+                  <div class="p-3 rounded-xl bg-white border border-stone-200 text-stone-700 leading-relaxed whitespace-pre-wrap">${m.message || ''}</div>
+                  ${m.photo ? `
+                    <div class="pt-1">
+                      <div class="text-[10px] font-bold text-rose-700 mb-1">Attached Proof Photo (Tap to Zoom):</div>
+                      <img src="${m.photo}" alt="Customer attached photo" data-lightbox-src="${m.photo}" class="w-28 h-28 rounded-xl object-cover border border-stone-300 cursor-zoom-in shadow-xs hover:opacity-90 transition" />
+                    </div>
+                  ` : ''}
+                  <div class="flex flex-wrap items-center gap-2 pt-1">
+                    <a href="https://wa.me/${waPhone}?text=${waReply}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold">WhatsApp Reply</a>
+                    <a href="tel:${cleanPhone}" class="px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-ink text-white text-[11px] font-semibold">Call</a>
+                    <button type="button" data-msg-toggle="${m.id}" class="px-3 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 text-[11px] font-semibold">${isResolved ? 'Reopen' : 'Mark Resolved'}</button>
+                    <button type="button" data-msg-delete="${m.id}" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-[11px] font-semibold ml-auto transition">Delete</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}</div>` : `<div class="p-8 text-center text-sm text-stone-500">Abhi koi customer message nahi aaya hai. Jab koi customer "Send Us a Message" form bharega, yahan dikhega!</div>`}
+          `;
         } else if (state.adminTab === 'add') {
           container.innerHTML = `
             <form id="admin-add-form" class="space-y-3.5 max-w-lg">
@@ -3911,9 +4104,65 @@
           if (state.adminTab === 'traffic') refreshCloudAnalyticsIfConfigured();
           if (state.adminTab === 'orders' || state.adminTab === 'dashboard') pullOrdersFromCloud();
           if (state.adminTab === 'banners') pullBannersFromCloud();
+          if (state.adminTab === 'messages' || state.adminTab === 'dashboard') pullMessagesFromCloud();
           return;
         }
 
+        const lbImg = e.target.closest('[data-lightbox-src]');
+        if (lbImg) {
+          const ov = document.getElementById('photo-lightbox-overlay');
+          const img = document.getElementById('photo-lightbox-img');
+          if (ov && img) {
+            img.src = lbImg.dataset.lightboxSrc;
+            ov.classList.remove('hidden');
+          }
+          return;
+        }
+        if (e.target.id === 'close-photo-lightbox' || e.target.id === 'photo-lightbox-overlay') {
+          const ov = document.getElementById('photo-lightbox-overlay');
+          if (ov) ov.classList.add('hidden');
+          return;
+        }
+        if (e.target.id === 'refresh-messages-btn') {
+          pullMessagesFromCloud();
+          showToast('Refreshing customer messages...', 'info');
+          return;
+        }
+        const msgToggle = e.target.closest('[data-msg-toggle]');
+        if (msgToggle) {
+          const m = (state.messages || []).find((x) => x.id === msgToggle.dataset.msgToggle);
+          if (m) {
+            m.status = m.status === 'resolved' ? 'new' : 'resolved';
+            saveStore('nog_messages_v1', state.messages);
+            pushMessageToCloud(m);
+            renderAdminPanel();
+            showToast(m.status === 'resolved' ? 'Message marked as Resolved' : 'Message reopened', 'success');
+          }
+          return;
+        }
+        const msgDel = e.target.closest('[data-msg-delete]');
+        if (msgDel) {
+          const mid = msgDel.dataset.msgDelete;
+          if (msgDel.dataset.armed !== '1') {
+            msgDel.dataset.armed = '1';
+            msgDel.textContent = 'Confirm?';
+            msgDel.classList.add('bg-rose-600', 'text-white');
+            setTimeout(() => {
+              if (msgDel.dataset.armed === '1') {
+                msgDel.dataset.armed = '0';
+                msgDel.textContent = 'Delete';
+                msgDel.classList.remove('bg-rose-600', 'text-white');
+              }
+            }, 3000);
+            return;
+          }
+          state.messages = (state.messages || []).filter((x) => x.id !== mid);
+          saveStore('nog_messages_v1', state.messages);
+          deleteMessageFromCloud(mid);
+          renderAdminPanel();
+          showToast('Message deleted', 'info');
+          return;
+        }
         const bnrToggle = e.target.closest('[data-banner-toggle]');
         if (bnrToggle) {
           const b = (state.banners || []).find((x) => x.id === bnrToggle.dataset.bannerToggle);
@@ -5266,11 +5515,97 @@
         showOrderTracking(document.getElementById('track-input').value);
       });
 
-      // Contact & Newsletter Forms
+      // Contact & Newsletter Forms (Connected to Firebase + Gmail + ntfy + Admin Messages Tab)
+      const contactPhoneInput = document.getElementById('contact-phone');
+      if (contactPhoneInput) {
+        contactPhoneInput.addEventListener('input', () => {
+          contactPhoneInput.value = contactPhoneInput.value.replace(/\D/g, '').slice(0, 10);
+        });
+      }
+      const contactTopicSel = document.getElementById('contact-topic');
+      const contactPhotoWrap = document.getElementById('contact-photo-wrap');
+      const contactPhotoLabel = document.getElementById('contact-photo-label');
+      const updateContactPhotoStyle = () => {
+        if (!contactTopicSel || !contactPhotoWrap || !contactPhotoLabel) return;
+        const isRep = contactTopicSel.value.includes('Replacement');
+        contactPhotoWrap.classList.toggle('bg-rose-50', isRep);
+        contactPhotoWrap.classList.toggle('border-rose-300', isRep);
+        contactPhotoWrap.classList.toggle('bg-stone-50', !isRep);
+        contactPhotoWrap.classList.toggle('border-stone-300', !isRep);
+        contactPhotoLabel.textContent = isRep
+          ? 'Attach Damaged / Received Product Photo (Replacement Proof)'
+          : 'Attach Photo (Optional — Recommended for Replacement / Damage Claim)';
+        contactPhotoLabel.classList.toggle('text-rose-700', isRep);
+        contactPhotoLabel.classList.toggle('text-stone-700', !isRep);
+      };
+      if (contactTopicSel) {
+        contactTopicSel.addEventListener('change', updateContactPhotoStyle);
+        updateContactPhotoStyle();
+      }
+      const contactPhotoInp = document.getElementById('contact-photo');
+      if (contactPhotoInp) {
+        contactPhotoInp.addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          compressImageFile(file, (dataUrl) => {
+            const dataEl = document.getElementById('contact-photo-data');
+            const imgEl = document.getElementById('contact-photo-img');
+            const prevEl = document.getElementById('contact-photo-preview');
+            if (dataEl) dataEl.value = dataUrl;
+            if (imgEl) imgEl.src = dataUrl;
+            if (prevEl) prevEl.classList.remove('hidden');
+          });
+        });
+      }
+      const contactPhotoClear = document.getElementById('contact-photo-clear');
+      if (contactPhotoClear) {
+        contactPhotoClear.addEventListener('click', () => {
+          const dataEl = document.getElementById('contact-photo-data');
+          const inpEl = document.getElementById('contact-photo');
+          const prevEl = document.getElementById('contact-photo-preview');
+          if (dataEl) dataEl.value = '';
+          if (inpEl) inpEl.value = '';
+          if (prevEl) prevEl.classList.add('hidden');
+        });
+      }
+
       document.getElementById('contact-form').addEventListener('submit', (e) => {
         e.preventDefault();
+        const name = document.getElementById('contact-name').value.trim();
+        const phone = document.getElementById('contact-phone').value.replace(/\D/g, '').slice(0, 10);
+        const topic = document.getElementById('contact-topic').value;
+        const message = document.getElementById('contact-msg').value.trim();
+        const photo = document.getElementById('contact-photo-data')?.value || '';
+        if (phone.length !== 10) {
+          showToast('Please enter a valid 10-digit mobile number.', 'error');
+          return;
+        }
+        const now = new Date();
+        const msgObj = {
+          id: 'MSG-' + now.getTime(),
+          ts: now.getTime(),
+          name,
+          phone,
+          topic,
+          message,
+          photo,
+          status: 'new',
+          date: now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+          time: now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        };
+        if (!Array.isArray(state.messages)) state.messages = [];
+        state.messages.unshift(msgObj);
+        saveStore('nog_messages_v1', state.messages);
+        pushMessageToCloud(msgObj);
+        sendContactMessageNotification(msgObj);
+
         e.target.reset();
-        showToast('Message received! We will contact you on WhatsApp shortly.', 'success');
+        const dataEl = document.getElementById('contact-photo-data');
+        const prevEl = document.getElementById('contact-photo-preview');
+        if (dataEl) dataEl.value = '';
+        if (prevEl) prevEl.classList.add('hidden');
+        updateContactPhotoStyle();
+        showToast('Message sent! We will contact you on WhatsApp shortly.', 'success');
       });
       document.getElementById('newsletter-form').addEventListener('submit', (e) => {
         e.preventDefault();
@@ -5432,6 +5767,8 @@
       pullBannersFromCloud();
       pullProductsFromCloud();
       pullCouponsFromCloud();
+      pullReviewsFromCloud();
+      pullMessagesFromCloud();
       renderCategories();
       renderProducts();
       renderCart();

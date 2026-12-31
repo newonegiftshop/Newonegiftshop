@@ -1799,11 +1799,20 @@
           }).catch(() => {});
         } catch (err) {}
       }
+      function deleteOrderFromCloud(orderId) {
+        const base = getFirebaseDbUrl();
+        if (!base || !orderId) return;
+        try {
+          fetch(`${base}/orders/${encodeURIComponent(orderId)}.json`, {
+            method: 'DELETE',
+          }).catch(() => {});
+        } catch (err) {}
+      }
       async function pullOrdersFromCloud() {
         const base = getFirebaseDbUrl();
         if (!base) return;
         try {
-          const res = await fetch(`${base}/orders.json`);
+          const res = await fetch(`${base}/orders.json?t=${Date.now()}`, { cache: 'no-store' });
           if (!res.ok) return;
           const cloudMap = (await res.json()) || {};
           const cloudList = Object.values(cloudMap).filter((x) => x && x.id);
@@ -4461,8 +4470,9 @@
           }
           state.orders = state.orders.filter((x) => x.id !== delId);
           saveStore('nog_orders_v2', state.orders);
+          deleteOrderFromCloud(delId);
           renderAdminPanel();
-          showToast(`Order ${delId} deleted.`, 'success');
+          showToast(`Order ${delId} permanently deleted.`, 'success');
           return;
         }
         const verifyBtn = e.target.closest('[data-verify-order]');
@@ -4475,8 +4485,9 @@
               ord.stage = 1;
             }
             saveStore('nog_orders_v2', state.orders);
+            pushOrderToCloud(ord);
             renderAdminPanel();
-            showToast(ord.paymentVerified ? `Order ${ord.id} marked UPI Verified!` : `Order ${ord.id} payment unverified`, 'success');
+            showToast(ord.paymentVerified ? `Order ${ord.id} marked UPI Verified & synced!` : `Order ${ord.id} payment unverified`, 'success');
           }
           return;
         }
@@ -4809,8 +4820,9 @@
               }
             }
             saveStore('nog_orders_v2', state.orders);
+            pushOrderToCloud(ord);
             renderAdminPanel();
-            showToast(`Tracking saved for ${ord.id}! Ready to send to ${ord.customer}.`, 'success');
+            showToast(`Tracking saved & synced for ${ord.id}! Ready to send to ${ord.customer}.`, 'success');
           }
           return;
         }
